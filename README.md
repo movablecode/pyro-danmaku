@@ -21,6 +21,14 @@ ACM-powered vertical danmaku shoot-'em-up game plugin for [Pyro](https://github.
 
 *(Note: At integration time, no local `pyro` binary was installed on this host, so runtime verification was completed headlessly against real `pyro-acm` v0.1.1 via LuaJIT.)*
 
+## Regenerating Assets (CPU-only)
+
+```bash
+python3 tools/generate_audio.py    # creates assets/audio/src/*.wav + assets/audio/*.opus (ffmpeg libopus)
+python3 tools/generate_sprites.py  # creates assets/sprites/*.png (Pillow)
+python3 tools/pack_pak.py          # bundles runtime .opus/.png + Lua into dist/danmaku.pak
+```
+
 ## Controls
 
 | Key | Action |

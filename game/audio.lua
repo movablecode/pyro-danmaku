@@ -50,7 +50,7 @@ function M.new(cfg)
     end
     self.last_played[name] = self.clock
     self.play_count = self.play_count + 1
-    local sfx_path = path or ("assets/sfx/" .. name .. ".opus")
+    local sfx_path = path or ("assets/audio/" .. name .. ".opus")
     if pyro and pyro.sound and pyro.sound.play then
       pcall(pyro.sound.play, sfx_path, { volume = self.sfx_vol })
     end

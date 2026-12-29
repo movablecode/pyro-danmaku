@@ -2,8 +2,8 @@
 return {
   id = "stage1",
   name = "CRIMSON ORBIT",
-  bgm = "assets/music/stage1.opus",
-  boss_bgm = "assets/music/boss.opus",
+  bgm = "assets/audio/bgm_stage1.opus",
+  boss_bgm = "assets/audio/boss.opus",
   scroll_speed = 48,
 
   enemies = {

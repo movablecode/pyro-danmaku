@@ -168,7 +168,7 @@ function M.new(ctx)
           self.world:kill(e)
           self.score = self.score + ((e.data and e.data.score) or 100)
           emit_particles("explosion", e.x, e.y)
-          ctx.audio:sfx("explode")
+          ctx.audio:sfx("explosion")
           if e.data and e.data.is_boss then
             self.boss_cleared = true
             self.boss = nil
@@ -363,19 +363,23 @@ function M.new(ctx)
     -- Draw pooled entities from pyro-acm pools & particles
     if self.world and self.world.pools then
       self.world.pools:each("enemy", function(e)
+        local d = e.data
+        local sp_id = (d and d.is_boss) and "boss_core" or ((d and d.color == 0xFFFFBE0B) and "enemy_turret" or "enemy_drone")
         sprites.draw_enemy(pg, {
           x = e.x - cx,
           y = e.y - cy,
           r = e.col_r or 12,
           flash = e.hit_timer or 0,
-          color = (e.data and e.data.color) or 0xFF4ECDC4,
+          sprite_id = sp_id,
+          is_boss = d and d.is_boss,
+          color = (d and d.color) or 0xFF4ECDC4,
         })
       end)
       self.world.pools:each("pbullet", function(b)
-        sprites.draw_bullet(pg, { x = b.x - cx, y = b.y - cy, r = b.col_r or 4, color = 0xFF8ECAE6 })
+        sprites.draw_bullet(pg, { x = b.x - cx, y = b.y - cy, r = b.col_r or 4, sprite_id = "bullet_player", color = 0xFF8ECAE6 })
       end)
       self.world.pools:each("ebullet", function(b)
-        sprites.draw_bullet(pg, { x = b.x - cx, y = b.y - cy, r = b.col_r or 4, color = 0xFFFF4D6D })
+        sprites.draw_bullet(pg, { x = b.x - cx, y = b.y - cy, r = b.col_r or 4, sprite_id = "bullet_enemy", color = 0xFFFF4D6D })
       end)
     end
     if self.world and self.world.particles and self.world.particles.each then

@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.1.2] - 2026-12-29
+
+### Added
+- Synthesized Opus SFX/BGM (`assets/audio/*.opus`, 48 kHz mono WAV sources in `assets/audio/src/`): `shot`, `hit`, `explosion`, `pickup`, `bomb`, `player_hit`, `boss`, and seamless loop `bgm_stage1` (140 BPM). Reproducible via `tools/generate_audio.py` (pure Python + `ffmpeg libopus`).
+- Pixel-art RGBA PNG sprites (`assets/sprites/*.png`): `player` (32×32), `enemy_drone` (24×24), `enemy_turret` (32×32), `boss_core` (64×64), `bullet_player` (12×12), `bullet_enemy` (12×12), and 4-frame `explosion` sheet (128×32). Reproducible via `tools/generate_sprites.py` (pure Pillow).
+
+### Changed
+- `game/sprites.lua` now loads real PNG sprites via `pyro.game.load_sprite` with procedural fallback for headless tests.
+- `game/audio.lua` and `game/data/stage1.lua` point to `assets/audio/*.opus`; fixed SFX key `explode` → `explosion`.
+- `tools/pack_pak.py` skips raw `.wav` sources so `dist/danmaku.pak` ships compact `.opus` + `.png` assets.
+
 ## [0.1.1] - 2026-12-29
 
 ### Changed

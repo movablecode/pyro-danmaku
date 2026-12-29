@@ -10,7 +10,7 @@ OUT_PAK = os.path.join(OUT_DIR, "danmaku.pak")
 
 INCLUDE_FILES = ("pyro-plugin.moon", "init.lua", "README.md", "CHANGELOG.md", "LICENSE")
 INCLUDE_DIRS = ("game", "assets")
-SKIP_EXTS = (".pyc", ".log")
+SKIP_EXTS = (".pyc", ".log", ".wav")
 
 
 def main():
