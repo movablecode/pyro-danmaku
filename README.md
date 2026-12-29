@@ -2,7 +2,7 @@
 
 ACM-powered vertical danmaku shoot-'em-up game plugin for [Pyro](https://github.com/movablecode/pyro).
 
-- **Requires:** Pyro `>= 0.9.7`, [ACM](https://github.com/movablecode/acm) middleware `>= 0.1.0`
+- **Requires:** Pyro `>= 0.9.7`, [ACM](https://github.com/movablecode/pyro-acm) middleware `>= 0.1.0`
 - **License:** Apache-2.0
 - **Architecture:** Pure Lua game logic consuming ACM's entity pool, animation FSM, collision grid, bullet/particle emitters, scene stack, and save APIs (zero reimplementation of core pools in game code).
 
