@@ -1,8 +1,9 @@
--- pyro-danmaku application bootstrap & real `movablecode/pyro-acm` v0.1.0 wiring.
+-- pyro-danmaku application bootstrap & real `movablecode/pyro-acm` v0.1.1 wiring.
 -- Consumes ACM's `world`, `scenes`, and `storage` directly with zero pool reimplementation.
 local config = require("game.config")
 local audio_mod = require("game.audio")
 local save_mod = require("game.save")
+local sprites = require("game.sprites")
 local title_scene = require("game.scenes.title")
 local stage_scene = require("game.scenes.stage")
 local pause_scene = require("game.scenes.pause")
@@ -14,7 +15,12 @@ local function normalize_key(k)
   if not k then return "" end
   k = tostring(k):lower()
   if k == "return" then return "enter" end
-  if k == "lshift" or k == "rshift" then return "shift" end
+  if k == " " then return "space" end
+  if k == "arrowleft" then return "left" end
+  if k == "arrowright" then return "right" end
+  if k == "arrowup" then return "up" end
+  if k == "arrowdown" then return "down" end
+  if k == "lshift" or k == "rshift" or k == "shiftleft" or k == "shiftright" then return "shift" end
   if k == "a" then return "left" end
   if k == "d" then return "right" end
   if k == "w" then return "up" end
@@ -28,6 +34,7 @@ function M.create(acm, opts)
   for k, v in pairs(config) do cfg[k] = v end
   if opts.backend then cfg.backend = opts.backend end
   if opts.save_path then cfg.save_path = opts.save_path end
+  if opts.base_dir then sprites.set_base_dir(opts.base_dir) else sprites.reset_cache() end
 
   local game = acm.new({
     title = cfg.title,
@@ -97,9 +104,17 @@ function M.create(acm, opts)
     return ctx.scenes.draw(pg)
   end
 
-  function ctx.on_key(ev)
-    local key = normalize_key(ev and ev.key)
-    local pressed = ev and ev.pressed == true
+  -- Accepts BOTH Pyro's `(key, mods, pressed)` AND table `{ key = ..., pressed = ... }`.
+  function ctx.on_key(a, b, c)
+    local raw_key, pressed
+    if type(a) == "table" then
+      raw_key = a.key
+      pressed = a.pressed == true
+    else
+      raw_key = a
+      pressed = (c == true) or (b == true and c == nil)
+    end
+    local key = normalize_key(raw_key)
     held_keys[key] = pressed
     return ctx.scenes.on_key({ key = key, pressed = pressed })
   end
@@ -110,6 +125,7 @@ end
 
 function M.start(acm, opts)
   local ctx = M.create(acm, opts)
+  local last_err = nil
   if pyro and pyro.game then
     pyro.game.start({
       w = ctx.cfg.w,
@@ -123,11 +139,19 @@ function M.start(acm, opts)
         ctx.audio:stop_bgm(0.2)
       end,
       on_frame = function(dt)
-        ctx.step(dt)
-        ctx.draw(pyro.game)
+        local ok, err = pcall(function()
+          ctx.step(dt)
+          ctx.draw(pyro.game)
+          if pyro.game.present then pyro.game.present() end
+        end)
+        if not ok and err ~= last_err then
+          last_err = err
+          local msg = "[pyro-danmaku] frame error: " .. tostring(err)
+          if pyro.log then pcall(pyro.log, "error", msg) else io.stderr:write(msg .. "\n") end
+        end
       end,
-      on_key = function(ev)
-        ctx.on_key(ev)
+      on_key = function(key, mods, pressed)
+        ctx.on_key(key, mods, pressed)
       end,
     })
   elseif ctx.game.run then

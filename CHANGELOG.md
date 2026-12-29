@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.5] - 2026-12-30
+
+### Fixed
+- `game/sprites.lua`: convert `0xAARRGGBB`/`0xRRGGBB` integer colors to `"#rrggbb"`/`"#rrggbbaa"` strings expected by `pyro.game` (`game_color_arg`), prefer `fill_rect` over outline `rect`, fix `load_sprite(full_path)` (1 arg returning handle) and `sprite(handle, x, y)` (integer handle), and add `set_base_dir()` / `reset_cache()`.
+- `game/app.lua`: handle both `pyro.game`'s 3-arg `on_key(key, mods, pressed)` and legacy table form, normalize arrow/space/shift keys, call `pyro.game.present()` on each frame, wrap `on_frame` in `pcall` with deduplicated error logging.
+- `init.lua`: pass `opts.base_dir = SELF_DIR` so sprites resolve reliably when launched from any cwd.
+
 ## [0.1.4] - 2026-12-30
 
 ### Fixed

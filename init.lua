@@ -77,6 +77,10 @@ function M.launch(opts)
     return false, msg
   end
   local app = require("game.app")
+  opts = opts or {}
+  if not opts.base_dir then
+    opts.base_dir = SELF_DIR
+  end
   return app.start(acm, opts)
 end
 
