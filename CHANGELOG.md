@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.1.4] - 2026-12-30
+
+### Fixed
+- `init.lua`: prepend plugin directory (`SELF_DIR`) and sibling `acm/` directory to `package.path` (with `dofile` fallback) so `require("acm")` -> `require("modules.entity")` and `require("game.app")` resolve cleanly inside Pyro's plugin loader (verified with real `pyro v0.9.9 --shot`).
+
 ## [0.1.3] - 2026-12-29
 
 ### Fixed
