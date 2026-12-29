@@ -1,0 +1,6 @@
+dist/
+*.pak
+*.log
+__pycache__/
+.DS_Store
+save.json
