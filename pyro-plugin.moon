@@ -1,9 +1,9 @@
 {
   name: "danmaku"
-  version: "0.1.0"
+  version: "0.1.2"
   description: "pyro-danmaku — ACM-powered vertical danmaku shoot-'em-up game plugin for Pyro"
   author: "movablecode"
-  min_pyro: "0.9.7"
+  min_pyro: "0.9.8"
   entry: "init.lua"
   vm: "main"
   standalone: true
