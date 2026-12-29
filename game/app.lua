@@ -1,5 +1,5 @@
--- pyro-danmaku application bootstrap & ACM wiring.
--- Consumes ACM middleware APIs without reimplementing entity/bullet/particle/collision pools.
+-- pyro-danmaku application bootstrap & real `movablecode/pyro-acm` v0.1.0 wiring.
+-- Consumes ACM's `world`, `scenes`, and `storage` directly with zero pool reimplementation.
 local config = require("game.config")
 local audio_mod = require("game.audio")
 local save_mod = require("game.save")
@@ -35,8 +35,11 @@ function M.create(acm, opts)
     h = cfg.h,
     scale = cfg.scale,
     fps = cfg.fps,
+    fixed_dt = cfg.fixed_dt,
+    max_dt = cfg.max_dt,
     backend = cfg.backend,
     pools = cfg.pools,
+    save = { path = cfg.save_path, max_scores = cfg.max_high_scores },
   })
 
   local held_keys = {}
@@ -47,96 +50,58 @@ function M.create(acm, opts)
   }
 
   local audio = audio_mod.new(cfg.audio)
-  local save = save_mod.new(game.save or acm.save, cfg.save_path, cfg.max_high_scores)
+  local save = save_mod.new(game.storage, cfg.save_path, cfg.max_high_scores)
   save:load()
-
-  local stack = {}
-  local registry = {}
 
   local ctx = {
     cfg = cfg,
     game = game,
     world = game.world,
+    scenes = game.scenes,
     input = input,
     audio = audio,
     save = save,
   }
 
   function ctx.switch(name, params)
-    local top = stack[#stack]
-    if top and top.exit then top:exit() end
-    stack = {}
-    local scene = assert(registry[name], "unknown scene: " .. tostring(name))
-    stack[1] = scene
-    if scene.enter then scene:enter(params) end
-    return scene
+    return ctx.scenes.go(name, params)
   end
 
   function ctx.push(name, params)
-    local prev = stack[#stack]
-    if prev and prev.pause then prev:pause() end
-    local scene = assert(registry[name], "unknown scene: " .. tostring(name))
-    stack[#stack + 1] = scene
-    if scene.enter then scene:enter(params) end
-    return scene
+    return ctx.scenes.push(name, params)
   end
 
   function ctx.pop()
-    local top = stack[#stack]
-    if top and top.exit then top:exit() end
-    stack[#stack] = nil
-    local cur = stack[#stack]
-    if cur and cur.resume then cur:resume() end
-    return cur
+    return ctx.scenes.pop()
   end
 
   function ctx.current_scene()
-    return stack[#stack]
+    return ctx.scenes.current()
   end
 
   function ctx.scene_name()
-    local cur = stack[#stack]
-    for k, v in pairs(registry) do
-      if v == cur then return k end
-    end
-    return nil
+    return ctx.scenes.current_name()
   end
 
-  registry.title = title_scene.new(ctx)
-  registry.stage = stage_scene.new(ctx)
-  registry.pause = pause_scene.new(ctx)
-  registry.gameover = gameover_scene.new(ctx)
+  ctx.scenes.register("title", title_scene.new(ctx))
+  ctx.scenes.register("stage", stage_scene.new(ctx))
+  ctx.scenes.register("pause", pause_scene.new(ctx))
+  ctx.scenes.register("gameover", gameover_scene.new(ctx))
 
-  local acc = 0
   function ctx.step(raw_dt)
-    local dt = math.min(math.max(raw_dt or 0, 0), cfg.max_dt)
-    acc = acc + dt
-    local steps = 0
-    while acc >= cfg.fixed_dt and steps < 4 do
-      audio:step(cfg.fixed_dt)
-      local top = stack[#stack]
-      if top and top.update then
-        top:update(cfg.fixed_dt)
-      end
-      acc = acc - cfg.fixed_dt
-      steps = steps + 1
-    end
+    audio:step(raw_dt or 0)
+    return ctx.scenes.frame(raw_dt)
   end
 
   function ctx.draw(pg)
-    for _, sc in ipairs(stack) do
-      if sc.draw then sc:draw(pg) end
-    end
+    return ctx.scenes.draw(pg)
   end
 
   function ctx.on_key(ev)
     local key = normalize_key(ev and ev.key)
     local pressed = ev and ev.pressed == true
     held_keys[key] = pressed
-    local top = stack[#stack]
-    if top and top.on_key then
-      top:on_key({ key = key, pressed = pressed })
-    end
+    return ctx.scenes.on_key({ key = key, pressed = pressed })
   end
 
   ctx.switch("title")
@@ -157,14 +122,14 @@ function M.start(acm, opts)
         ctx.save:flush()
         ctx.audio:stop_bgm(0.2)
       end,
+      on_frame = function(dt)
+        ctx.step(dt)
+        ctx.draw(pyro.game)
+      end,
+      on_key = function(ev)
+        ctx.on_key(ev)
+      end,
     })
-    pyro.game.on_frame(function(dt)
-      ctx.step(dt)
-      ctx.draw(pyro.game)
-    end)
-    pyro.game.on_key(function(ev)
-      ctx.on_key(ev)
-    end)
   elseif ctx.game.run then
     ctx.game.run()
   end

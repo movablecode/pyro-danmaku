@@ -1,5 +1,5 @@
 -- Core stage scene: waves -> boss -> gameover, HUD, FPS & frame-time monitor.
--- Uses ACM middleware exclusively for entity pools, bullets, particles, and collision.
+-- Aligned directly to real `movablecode/pyro-acm` v0.1.0 APIs.
 local sprites = require("game.sprites")
 local patterns = require("game.data.patterns")
 local stage1 = require("game.data.stage1")
@@ -10,6 +10,22 @@ local function clamp(v, lo, hi)
   if v < lo then return lo end
   if v > hi then return hi end
   return v
+end
+
+local function clear_enemy_bullets(world, on_each)
+  local cleared = 0
+  if world and world.pools then
+    if on_each then
+      world.pools:each("ebullet", function(b)
+        cleared = cleared + 1
+        on_each(b.x, b.y)
+      end)
+    else
+      cleared = world.pools:count("ebullet")
+    end
+    world.pools:clear("ebullet")
+  end
+  return cleared
 end
 
 function M.new(ctx)
@@ -32,12 +48,12 @@ function M.new(ctx)
     peak_ebullets = 0,
     player = nil,
     world = nil,
+    handlers_registered = false,
   }
 
   local function emit_particles(preset_name, x, y)
-    local p = patterns.particles[preset_name]
-    if p and s.world and s.world.emit then
-      s.world:emit(preset_name, x, y, p)
+    if s.world and s.world.particles and s.world.particles.emit then
+      s.world.particles.emit(preset_name, x, y)
     end
   end
 
@@ -49,22 +65,22 @@ function M.new(ctx)
     local aim_x = s.player and s.player.x or (ctx.cfg.field.x + ctx.cfg.field.w * 0.5)
     local aim_y = s.player and s.player.y or (ctx.cfg.field.y + ctx.cfg.field.h - 40)
     s.world:fire({
-      team = "enemy",
       kind = "ebullet",
+      pattern = p.pattern,
       x = owner.x,
       y = owner.y,
       target_x = aim_x,
       target_y = aim_y,
-      pattern = p.pattern,
+      angle_deg = (p.pattern == "ring") and owner.spin_angle or nil,
       count = p.count,
       spread_deg = p.spread_deg,
       speed = p.speed,
-      ang_vel = p.ang_vel,
-      angle = owner.spin_angle or 0,
+      phase_step_deg = p.phase_step_deg,
+      wave_amp = p.wave_amp,
+      wave_freq = p.wave_freq,
       r = p.r,
       dmg = p.dmg,
-      color = p.color,
-    })
+    }, owner)
   end
 
   local function handle_player_hit()
@@ -75,11 +91,14 @@ function M.new(ctx)
     s.player.invuln = ctx.cfg.player.invuln_sec
     emit_particles("player_hit", s.player.x, s.player.y)
     ctx.audio:sfx("player_hit")
-    if s.world and s.world.clear_bullets then
-      s.world:clear_bullets("enemy")
-    end
+    clear_enemy_bullets(s.world)
     if s.lives <= 0 then
-      ctx.switch("gameover", { score = s.score, cleared = false, stage = stage1.id, peak_ebullets = s.peak_ebullets })
+      ctx.switch("gameover", {
+        score = s.score,
+        cleared = false,
+        stage = stage1.id,
+        peak_ebullets = s.peak_ebullets,
+      })
     end
   end
 
@@ -90,14 +109,12 @@ function M.new(ctx)
     self.bombs = self.bombs - 1
     self.player.invuln = math.max(self.player.invuln or 0, ctx.cfg.player.bomb_invuln_sec)
     ctx.audio:sfx("bomb")
-    if self.world and self.world.clear_bullets then
-      local cleared = self.world:clear_bullets("enemy", function(bx, by)
-        emit_particles("bomb_clear", bx, by)
-      end)
-      self.score = self.score + (cleared or 0) * 10
-    end
-    if self.world and self.world.shake then
-      self.world:shake(6, 0.35)
+    local cleared = clear_enemy_bullets(self.world, function(bx, by)
+      emit_particles("bomb_clear", bx, by)
+    end)
+    self.score = self.score + cleared * 10
+    if self.world and self.world.camera and self.world.camera.shake then
+      self.world.camera.shake(6, 0.35)
     end
     return true
   end
@@ -120,9 +137,13 @@ function M.new(ctx)
     self.peak_ebullets = 0
     self.ebullet_count = 0
 
-    self.world = ctx.game.new_world and ctx.game.new_world(cfg.pools) or ctx.world
-    if self.world and self.world.clear then
-      self.world:clear()
+    self.world = ctx.game.world
+    self.world.pools:clear()
+    if self.world.particles and self.world.particles.clear then
+      self.world.particles.clear()
+      for name, preset in pairs(patterns.particles) do
+        self.world.particles.define(name, preset)
+      end
     end
 
     self.player = self.world:spawn("player", {
@@ -131,28 +152,27 @@ function M.new(ctx)
       r = cfg.player.hit_r,
       hp = cfg.player.lives,
       invuln = 1.0,
-      team = "player",
+      col_group = "player",
     })
 
-    -- Register ACM collision handlers
-    if self.world.collide and self.world.collide.on then
+    -- Register ACM collision handlers once per world instance
+    if not self.handlers_registered and self.world.collide and self.world.collide.on then
+      self.handlers_registered = true
       self.world.collide.on("pbullet", "enemy", function(b, e)
         e.hp = (e.hp or 1) - (b.dmg or 1)
-        e.flash = 0.06
+        e.hit_timer = 0.06
         self.world:kill(b)
         emit_particles("spark", b.x, b.y)
         ctx.audio:sfx("hit")
         if e.hp <= 0 then
           self.world:kill(e)
-          self.score = self.score + (e.score or 100)
+          self.score = self.score + ((e.data and e.data.score) or 100)
           emit_particles("explosion", e.x, e.y)
           ctx.audio:sfx("explode")
-          if e.is_boss then
+          if e.data and e.data.is_boss then
             self.boss_cleared = true
             self.boss = nil
-            if self.world.clear_bullets then
-              self.world:clear_bullets("enemy")
-            end
+            clear_enemy_bullets(self.world)
             ctx.switch("gameover", {
               score = self.score,
               cleared = true,
@@ -188,18 +208,21 @@ function M.new(ctx)
       r = def.r or 12,
       hp = def.hp or 4,
       max_hp = def.hp or 4,
-      score = def.score or 100,
-      color = def.color,
-      pattern = def.pattern,
-      fire_rate = def.fire_rate or 1.2,
-      fire_cd = 0.5,
-      target_y = def.target_y,
-      is_boss = is_boss,
-      phases = def.phases,
+      col_group = "enemy",
+      data = {
+        score = def.score or 100,
+        color = def.color,
+        pattern = def.pattern,
+        fire_rate = def.fire_rate or 1.2,
+        fire_cd = 0.5,
+        target_y = def.target_y,
+        is_boss = is_boss,
+        phases = def.phases,
+        _spiral_phase = 0,
+      },
       spin_angle = 0,
-      flash = 0,
-      team = "enemy",
     })
+    if not e then return nil end
     if is_boss then
       s.boss = e
       s.boss_spawned = true
@@ -233,17 +256,14 @@ function M.new(ctx)
     end
     p.x = clamp(p.x + mx * spd * dt, f.x + 12, f.x + f.w - 12)
     p.y = clamp(p.y + my * spd * dt, f.y + 16, f.y + f.h - 14)
-    if (p.invuln or 0) > 0 then
-      p.invuln = math.max(0, p.invuln - dt)
-    end
 
-    -- Auto-fire (or manual shoot key)
+    -- Auto-fire
     self.fire_cd = self.fire_cd - dt
     if self.fire_cd <= 0 then
       self.fire_cd = cfg.player.fire_rate
       local spread = focused and 6 or 12
-      self.world:spawn("pbullet", { x = p.x - spread, y = p.y - 10, vx = 0, vy = -560, r = 4, dmg = 1, color = 0xFF8ECAE6, team = "player" })
-      self.world:spawn("pbullet", { x = p.x + spread, y = p.y - 10, vx = 0, vy = -560, r = 4, dmg = 1, color = 0xFF8ECAE6, team = "player" })
+      self.world:spawn("pbullet", { x = p.x - spread, y = p.y - 10, vx = 0, vy = -560, r = 4, dmg = 1, col_group = "pbullet" })
+      self.world:spawn("pbullet", { x = p.x + spread, y = p.y - 10, vx = 0, vy = -560, r = 4, dmg = 1, col_group = "pbullet" })
       ctx.audio:sfx("shot")
     end
 
@@ -276,60 +296,61 @@ function M.new(ctx)
     end
 
     -- Enemy shooting & boss phase logic
-    if self.world.each then
-      self.world:each("enemy", function(e)
-        if (e.flash or 0) > 0 then e.flash = math.max(0, e.flash - dt) end
-        if e.is_boss and e.target_y and e.y >= e.target_y then
-          e.y = e.target_y
-          e.vy = 0
-          e.x = (f.x + f.w * 0.5) + math.sin(self.stage_t * 0.9) * 110
-        end
-        if e.phases then
-          local pct = (e.hp or 0) / math.max(1, e.max_hp or 1)
-          local chosen = e.phases[1]
-          for _, ph in ipairs(e.phases) do
-            if pct <= ph.hp_pct then chosen = ph end
-          end
-          e.pattern = chosen.pattern
-          e.fire_rate = chosen.fire_rate
-        end
-        e.spin_angle = (e.spin_angle or 0) + 28 * dt
-        e.fire_cd = (e.fire_cd or 0.5) - dt
-        if e.fire_cd <= 0 and e.pattern and e.y > f.y - 4 then
-          e.fire_cd = e.fire_rate or 1.0
-          fire_pattern(e, e.pattern)
-        end
-        if not e.is_boss and e.y > f.y + f.h + 48 then
-          self.world:kill(e)
-        end
-      end)
-    end
-
-    -- Step ACM pools & collision grid
-    if self.world.update then
-      self.world:update(dt, f)
-    end
-
-    if self.world.count then
-      self.ebullet_count = self.world:count("ebullet")
-      if self.ebullet_count > self.peak_ebullets then
-        self.peak_ebullets = self.ebullet_count
+    self.world.pools:each("enemy", function(e)
+      local d = e.data
+      if not d then return end
+      if (e.hit_timer or 0) > 0 then e.hit_timer = math.max(0, e.hit_timer - dt) end
+      if d.is_boss and d.target_y and e.y >= d.target_y then
+        e.y = d.target_y
+        e.vy = 0
+        e.x = (f.x + f.w * 0.5) + math.sin(self.stage_t * 0.9) * 110
       end
+      if d.phases then
+        local pct = (e.hp or 0) / math.max(1, e.max_hp or 1)
+        local chosen = d.phases[1]
+        for _, ph in ipairs(d.phases) do
+          if pct <= ph.hp_pct then chosen = ph end
+        end
+        d.pattern = chosen.pattern
+        d.fire_rate = chosen.fire_rate
+      end
+      e.spin_angle = (e.spin_angle or 0) + 28 * dt
+      d.fire_cd = (d.fire_cd or 0.5) - dt
+      if d.fire_cd <= 0 and d.pattern and e.y > f.y - 4 then
+        d.fire_cd = d.fire_rate or 1.0
+        fire_pattern(e, d.pattern)
+      end
+      if not d.is_boss and e.y > f.y + f.h + 48 then
+        self.world:kill(e)
+      end
+    end)
+
+    -- Step real pyro-acm world (kinematics, bullets, particles, camera, collision, deferred flush)
+    self.world:update(dt)
+
+    -- Track enemy bullet counts
+    self.ebullet_count = self.world.pools:count("ebullet")
+    if self.ebullet_count > self.peak_ebullets then
+      self.peak_ebullets = self.ebullet_count
     end
 
-    local ms = (os.clock() - t0) * 1000.0
-    self.frame_ms = ms
+    self.frame_ms = (os.clock() - t0) * 1000.0
     self.fps = dt > 0 and (1 / dt) or 60
   end
 
   function s:draw(pg)
     local cfg = ctx.cfg
     local f = cfg.field
+    local cx, cy = 0, 0
+    if self.world and self.world.camera and self.world.camera.render_pos then
+      cx, cy = self.world.camera.render_pos()
+    end
+
     -- Background & scrolling grid
     sprites.draw_rect(pg, 0, 0, cfg.w, cfg.h, 0xFF0A0D18)
-    sprites.draw_rect(pg, f.x, f.y, f.w, f.h, 0xFF10162A)
+    sprites.draw_rect(pg, f.x - cx, f.y - cy, f.w, f.h, 0xFF10162A)
     for gy = -48, f.h, 48 do
-      sprites.draw_rect(pg, f.x, f.y + gy + self.scroll_y, f.w, 1, 0xFF1C2541)
+      sprites.draw_rect(pg, f.x - cx, f.y + gy + self.scroll_y - cy, f.w, 1, 0xFF1C2541)
     end
 
     -- Boss HP bar
@@ -339,15 +360,31 @@ function M.new(ctx)
       sprites.draw_rect(pg, f.x + 12, f.y + 8, (f.w - 24) * ratio, 6, 0xFFFF006E)
     end
 
-    -- Draw pooled entities via ACM iterator
-    if self.world.each then
-      self.world:each("enemy", function(e) sprites.draw_enemy(pg, e) end)
-      self.world:each("pbullet", function(b) sprites.draw_bullet(pg, b) end)
-      self.world:each("ebullet", function(b) sprites.draw_bullet(pg, b) end)
-      self.world:each("particle", function(pt) sprites.draw_particle(pg, pt) end)
+    -- Draw pooled entities from pyro-acm pools & particles
+    if self.world and self.world.pools then
+      self.world.pools:each("enemy", function(e)
+        sprites.draw_enemy(pg, {
+          x = e.x - cx,
+          y = e.y - cy,
+          r = e.col_r or 12,
+          flash = e.hit_timer or 0,
+          color = (e.data and e.data.color) or 0xFF4ECDC4,
+        })
+      end)
+      self.world.pools:each("pbullet", function(b)
+        sprites.draw_bullet(pg, { x = b.x - cx, y = b.y - cy, r = b.col_r or 4, color = 0xFF8ECAE6 })
+      end)
+      self.world.pools:each("ebullet", function(b)
+        sprites.draw_bullet(pg, { x = b.x - cx, y = b.y - cy, r = b.col_r or 4, color = 0xFFFF4D6D })
+      end)
+    end
+    if self.world and self.world.particles and self.world.particles.each then
+      self.world.particles.each(function(pt)
+        sprites.draw_particle(pg, { x = pt.x - cx, y = pt.y - cy, size = pt.size or 2, color = 0xFFFFF3B0 })
+      end)
     end
     if self.player then
-      sprites.draw_player(pg, self.player, ctx.input.focus and ctx.input.focus() or false)
+      sprites.draw_player(pg, { x = self.player.x - cx, y = self.player.y - cy, invuln = self.player.invuln }, ctx.input.focus and ctx.input.focus() or false)
     end
 
     -- HUD side panel
