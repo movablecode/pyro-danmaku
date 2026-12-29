@@ -31,10 +31,10 @@ function M.launch(opts)
   return app.start(acm, opts)
 end
 
-if pyro and pyro.register_command then
-  pyro.register_command("danmaku:play", function()
+if pyro and type(pyro.command) == "function" then
+  pyro.command("danmaku:play", function()
     M.launch()
-  end)
+  end, "Danmaku: Play Vertical Shooter (ACM)")
 end
 
 return M

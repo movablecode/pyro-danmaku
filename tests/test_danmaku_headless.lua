@@ -115,4 +115,19 @@ test("1,200+ concurrent enemy bullets stress benchmark (real pyro-acm pools + gr
   assert_true(per_frame < 16.6, "frame time must stay under 16.6ms (60fps budget)")
 end)
 
+test("init.lua registers danmaku:play via pyro.command", function()
+  local registered = nil
+  local prev_cmd = _G.pyro.command
+  _G.pyro.command = function(id, fn, desc)
+    registered = { id = id, fn = fn, desc = desc }
+  end
+  local entry = dofile("init.lua")
+  _G.pyro.command = prev_cmd
+  assert_true(type(entry.launch) == "function", "init.lua must export launch()")
+  assert_true(registered ~= nil, "init.lua must call pyro.command")
+  assert_eq(registered.id, "danmaku:play", "command id must be danmaku:play")
+  assert_true(type(registered.fn) == "function", "command handler must be a function")
+  assert_true(type(registered.desc) == "string" and #registered.desc > 0, "command desc must be non-empty")
+end)
+
 print(string.format("\nALL %d REAL INTEGRATION TESTS PASSED", passed))

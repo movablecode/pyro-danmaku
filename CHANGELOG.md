@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.3] - 2026-12-29
+
+### Fixed
+- `init.lua`: register `danmaku:play` via `pyro.command("danmaku:play", fn, desc)` instead of non-existent `pyro.register_command`.
+- Added headless test verifying `init.lua` registers `danmaku:play` via `pyro.command`.
+
 ## [0.1.2] - 2026-12-29
 
 ### Added
